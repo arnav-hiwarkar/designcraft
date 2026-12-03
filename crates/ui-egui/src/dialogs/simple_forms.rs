@@ -1,4 +1,4 @@
-//! Framework forms of the small dialogs: Alert, Unsaved Changes (Close Document), Delete Pages, Update Link, New
+//! Framework forms of the small dialogs: Alert, Delete Pages, Update Link, New
 //! Workspace, Rectangle (frame size), Go to Row, Go to Page, Insert Pages, Pages Panel Options and Parent Options.
 //!
 //! Each form edits the same `Dialog` draft its native body edits, and OK and Cancel go through the host's `confirm` and
@@ -23,8 +23,6 @@ use serde_json::{Value, json};
 
 /// Alert: one OK; import warnings list a Show button beside each line that names a frame.
 pub(crate) const ALERT: Form = Form::new(alert).width(440.0);
-/// Unsaved Changes: Save, Cancel and Don't Save, which accepts with `discard` set.
-pub(crate) const CLOSE_DOCUMENT: Form = Form::new(close_document).width(380.0).extra(&[("Don't Save", "discard")]);
 /// Delete Pages: the warning for pages that hold objects.
 pub(crate) const DELETE_PAGES: Form = Form::new(delete_pages).width(380.0);
 /// Save as IDML: what IDML would lose, with Save Anyway (accepting), Save as DesignCraft (the extra
@@ -136,12 +134,6 @@ fn alert(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
         let _ = app.run("view.fitSelection", json!({}));
     }
     Some(false)
-}
-
-fn close_document(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
-    let text = tr(app, "“{}” has changes that are not saved. Save them before closing?").replace("{}", &d.s("title"));
-    Text::new(text).show(ui);
-    None
 }
 
 fn delete_pages(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
@@ -496,7 +488,6 @@ mod tests {
     fn every_simple_dialog_has_a_framework_form() {
         for id in [
             "alert",
-            "closeDocument",
             "deletePages",
             "updateLink",
             "newWorkspace",
@@ -509,7 +500,6 @@ mod tests {
         ] {
             assert!(super::super::form(id).is_some(), "{id} is registered with the host");
         }
-        assert_eq!(super::super::form("closeDocument").unwrap().extra, &[("Don't Save", "discard")]);
     }
 
     #[test]
@@ -554,7 +544,8 @@ mod tests {
     #[test]
     fn unsaved_changes_dont_save_discards_the_document_and_cancel_keeps_it() {
         let mut h = open(unsaved());
-        assert!(shows(&h, &format!("“{}” has changes that are not saved. Save them before closing?", dialog(&h).s("title"))));
+        assert!(shows(&h, "Unsaved changes"));
+        assert!(shows(&h, &format!("Do you want to save the changes you made to “{}” before closing?", dialog(&h).s("title"))));
         click(&mut h, Role::Button, "Don't Save");
         assert!(h.state().ui.dialog.is_none());
         assert!(h.state().session.documents().is_empty(), "Don't Save closes the document without saving");
@@ -570,6 +561,19 @@ mod tests {
         key(&mut h, Key::Escape);
         assert!(h.state().ui.dialog.is_none());
         assert_eq!(h.state().session.documents().len(), 1);
+    }
+
+    /// The close question is the shared one, worded Save, Don't Save and Cancel (never Yes or No), in the footer's
+    /// platform order: Save first on Windows; Don't Save, Cancel and Save elsewhere.
+    #[test]
+    fn unsaved_changes_offers_save_dont_save_and_cancel_in_the_platform_order() {
+        let h = open(unsaved());
+        for word in ["Yes", "No"] {
+            assert!(h.query_by_role_and_label(Role::Button, word).is_none(), "the question has no {word}");
+        }
+        let left = |label: &str| h.get_by_role_and_label(Role::Button, label).rect().center().x;
+        let order = if cfg!(windows) { ["Save", "Don't Save", "Cancel"] } else { ["Don't Save", "Cancel", "Save"] };
+        assert!(left(order[0]) < left(order[1]) && left(order[1]) < left(order[2]), "the buttons read {order:?} from left to right");
     }
 
     /// Save on a document that has no file asks for a path; with no picker answering, the save is cancelled and the
